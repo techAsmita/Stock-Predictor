@@ -15,6 +15,30 @@ from nifty_predictor.model import load_metrics, model_path
 
 st.set_page_config(page_title="Nifty 500 Predictor", page_icon="📈", layout="wide")
 
+# Responsive tweaks: KPI values wrap instead of truncating, tabs scroll sideways,
+# and on phones the KPI row becomes a 2-column grid with tighter spacing.
+st.markdown("""
+<style>
+[data-testid="stMetricValue"] { font-size: clamp(1.25rem, 2.2vw, 2rem); }
+[data-testid="stMetricValue"] > div { white-space: normal !important; overflow: visible !important;
+                                      text-overflow: clip !important; line-height: 1.15; }
+.stTabs [data-baseweb="tab-list"] { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+.stTabs [data-baseweb="tab-list"]::-webkit-scrollbar { display: none; }
+@media (max-width: 640px) {
+  .block-container { padding: 1.25rem 0.8rem 3rem !important; }
+  h1 { font-size: 1.55rem !important; }
+  h2, h3 { font-size: 1.1rem !important; }
+  [data-testid="stHorizontalBlock"] { flex-wrap: wrap !important; gap: 0.25rem 0.75rem !important; }
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { flex: 1 1 100% !important; min-width: 100% !important; }
+  [class*="st-key-kpi_"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+      flex: 1 1 calc(50% - 0.75rem) !important; min-width: calc(50% - 0.75rem) !important; }
+  [data-testid="stMetricDelta"] div { white-space: normal !important; }
+  [data-testid="stMetricValue"] { font-size: 1.3rem; }
+  [data-testid="stMetricLabel"] p { font-size: 0.8rem; }
+}
+</style>
+""", unsafe_allow_html=True)
+
 
 def market_status() -> tuple[bool, str]:
     now = pd.Timestamp.now(tz=TZ)
@@ -93,12 +117,13 @@ def dashboard():
     for tab, (iv, df) in zip(tabs, results.items()):
         with tab:
             view = df[df["confidence"] >= min_conf]
-            k = st.columns(5)
+            k = st.container(key=f"kpi_{iv}").columns(5)
             k[0].metric("Horizon", TIMEFRAMES[iv].label)
             k[1].metric("BUY signals", int((df["signal"] == "BUY").sum()))
             k[2].metric("SELL signals", int((df["signal"] == "SELL").sum()))
             k[3].metric("Market breadth", f"{(df['prob_up'] > 0.5).mean():.0%} bullish")
-            k[4].metric("Last closed bar", pd.Timestamp(df["bar_time"].iat[0]).strftime("%d %b %H:%M"))
+            fmt = "%H:%M" if TIMEFRAMES[iv].intraday else "%d %b"
+            k[4].metric("Last closed bar", pd.Timestamp(df["bar_time"].iat[0]).strftime(fmt))
             if df["late_session"].iat[0]:
                 st.info("Last bars of the session: these intraday calls may not play out before 15:30 close.")
             left, right = st.columns(2)
@@ -124,6 +149,8 @@ def dashboard():
         st.caption("Score from −100 (all timeframes strongly bearish) to +100 (all strongly bullish). "
                    "Agreement across timeframes is a stronger signal than any single one.")
         cons = scanner.consensus(results)
+        # key columns first so narrow screens see the verdict without scrolling
+        cons = cons[["symbol", "score", "view"] + list(results) + ["agree_up", "agree_down"]]
         cfg = {iv: st.column_config.ProgressColumn(iv, min_value=0.0, max_value=1.0, format="%.2f") for iv in results}
         cfg["score"] = st.column_config.NumberColumn("Score", format="%+.1f")
         a, b = st.columns(2)
